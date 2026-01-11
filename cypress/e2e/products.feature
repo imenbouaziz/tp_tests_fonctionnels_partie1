@@ -6,13 +6,13 @@ Feature: Gestion des utilisateurs et produits
 
   Scenario: Création réussie d'un utilisateur
     Given un payload valide contenant un id, un nom, un âge, un email et un mot de passe
-    When j'appelle l'endpoint POST /users/register avec ce payload
+    When j'appelle l'endpoint POST "/users/register" avec ce payload
     Then la réponse doit avoir un code 200
     And l'utilisateur doit être enregistré dans Firebase
 
   Scenario: Échec de création - email déjà utilisé
     Given un utilisateur existant avec l'email "test@mail.com"
-    When j'appelle POST /users/register avec un payload contenant le même email
+    When j'appelle l'endpoint POST "/users/register" avec un payload contenant le même email
     Then la réponse doit avoir un code 409
     And le message d'erreur doit indiquer que l'email est déjà utilisé
 

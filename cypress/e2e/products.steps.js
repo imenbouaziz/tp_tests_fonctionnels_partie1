@@ -3,37 +3,53 @@ import { Given, When, Then } from "@badeball/cypress-cucumber-preprocessor";
 let response;
 let payload;
 
-// ========================================
-// GIVEN - UTILISATEURS
-// ========================================
+// ======================================================
+// HELPERS
+// ======================================================
 
-Given("un utilisateur existe avec l'email {string}", (email) => {
-  cy.request({
+function createUser(email, overrides = {}) {
+  return cy.request({
     method: "POST",
     url: "/users/register",
     body: {
-      id: 1,
-      name: "Test User",
-      age: 25,
+      id: overrides.id ?? 1,
+      name: overrides.name ?? "Test User",
+      age: overrides.age ?? 25,
+      password: overrides.password ?? "1235",
       email,
-      password: "1235"
+      ...overrides
     },
     failOnStatusCode: false
   });
+}
+
+function createProduct(userId, product) {
+  return cy.request({
+    method: "POST",
+    url: `/users/${userId}/products`,
+    body: product,
+    failOnStatusCode: false
+  });
+}
+
+function apiUrl(endpoint) {
+  const userId = Cypress.env("userId");
+  return `/users/${userId}${endpoint}`;
+}
+
+// ======================================================
+// GIVEN - UTILISATEURS
+// ======================================================
+
+Given("un utilisateur existe avec l'email {string}", (email) => {
+  createUser(email);
 });
 
 Given("un utilisateur existant avec l'email {string}", (email) => {
-  cy.request({
-    method: "POST",
-    url: "/users/register",
-    body: {
-      id: 1,
-      name: "Existing User",
-      age: 30,
-      email,
-      password: "password123"
-    },
-    failOnStatusCode: false
+  createUser(email, {
+    name: "Existing User",
+    age: 30,
+    password: "password123"
   });
 });
 
@@ -44,12 +60,10 @@ Given("je suis connecté avec l'email {string} et le mot de passe {string}", (em
     failOnStatusCode: false
   }).then((res) => {
     const userId = res.body?.id;
-    if (!userId) {
-      throw new Error("Login failed — userId is undefined");
-    }
+    if (!userId) throw new Error("Login failed — userId is undefined");
 
     const cookies = res.headers["set-cookie"];
-    if (cookies && cookies.length > 0) {
+    if (cookies?.length > 0) {
       const sessionId = cookies[0].split(";")[0].split("=")[1];
       cy.setCookie("JSESSIONID", sessionId);
     }
@@ -68,9 +82,9 @@ Given("un payload valide contenant un id, un nom, un âge, un email et un mot de
   };
 });
 
-// ========================================
+// ======================================================
 // GIVEN - PRODUITS
-// ========================================
+// ======================================================
 
 Given("plusieurs produits existent dans Firebase", () => {
   const userId = Cypress.env("userId");
@@ -80,48 +94,30 @@ Given("plusieurs produits existent dans Firebase", () => {
     { id: 103, name: "Produit 3", price: 15.75, expiration: "2025-10-15" }
   ];
 
-  products.forEach((product) => {
-    cy.request({
-      method: "POST",
-      url: `/users/${userId}/products`,
-      body: product,
-      failOnStatusCode: false
-    });
-  });
+  products.forEach((p) => createProduct(userId, p));
 });
 
 Given("un produit avec l'id {int} existe dans Firebase", (productId) => {
   const userId = Cypress.env("userId");
-  cy.request({
-    method: "POST",
-    url: `/users/${userId}/products`,
-    body: {
-      id: productId,
-      name: "Produit Test",
-      price: 25.00,
-      expiration: "2025-12-31"
-    },
-    failOnStatusCode: false
+  createProduct(userId, {
+    id: productId,
+    name: "Produit Test",
+    price: 25.0,
+    expiration: "2025-12-31"
   });
 });
 
 Given("un produit avec l'id {int} existe déjà", (productId) => {
   const userId = Cypress.env("userId");
-  cy.request({
-    method: "POST",
-    url: `/users/${userId}/products`,
-    body: {
-      id: productId,
-      name: "Produit Existant",
-      price: 30.00,
-      expiration: "2025-12-31"
-    },
-    failOnStatusCode: false
+  createProduct(userId, {
+    id: productId,
+    name: "Produit Existant",
+    price: 30.0,
+    expiration: "2025-12-31"
   });
 });
 
 Given("aucun produit avec l'id {int} n'existe", (productId) => {
-  // Ne rien faire - le produit n'existe tout simplement pas
   cy.log(`Vérification : le produit ${productId} n'existe pas`);
 });
 
@@ -137,30 +133,28 @@ Given("un payload valide contenant un id, un nom, un prix et une date d'expirati
 Given("un payload valide contenant les nouvelles valeurs", () => {
   payload = {
     name: "Produit Modifié",
-    price: 55.00,
+    price: 55.0,
     expiration: "2026-06-30"
   };
 });
 
-// ========================================
+// ======================================================
 // WHEN - UTILISATEURS
-// ========================================
+// ======================================================
 
-When("j'appelle l'endpoint POST \\/users\\/register avec ce payload", () => {
+When("j'appelle l'endpoint POST {string} avec ce payload", (endpoint) => {
   cy.request({
     method: "POST",
-    url: "/users/register",
+    url: endpoint,
     body: payload,
     failOnStatusCode: false
-  }).then((res) => {
-    response = res;
-  });
+  }).then((res) => (response = res));
 });
 
-When("j'appelle POST \\/users\\/register avec un payload contenant le même email", () => {
+When("j'appelle l'endpoint POST {string} avec un payload contenant le même email", (endpoint) => {
   cy.request({
     method: "POST",
-    url: "/users/register",
+    url: endpoint,
     body: {
       id: 2,
       name: "Duplicate User",
@@ -169,132 +163,83 @@ When("j'appelle POST \\/users\\/register avec un payload contenant le même emai
       password: "password456"
     },
     failOnStatusCode: false
-  }).then((res) => {
-    response = res;
-  });
+  }).then((res) => (response = res));
 });
 
-// ========================================
+// ======================================================
 // WHEN - PRODUITS
-// ========================================
+// ======================================================
 
 When("j'appelle GET {string}", (endpoint) => {
-  const userId = Cypress.env("userId");
-  const fullUrl = `/users/${userId}${endpoint}`;
-  
   cy.request({
     method: "GET",
-    url: fullUrl,
+    url: apiUrl(endpoint),
     failOnStatusCode: false
-  }).then((res) => {
-    response = res;
-  });
+  }).then((res) => (response = res));
 });
 
 When("j'appelle POST {string} avec ce payload", (endpoint) => {
-  const userId = Cypress.env("userId");
-  const fullUrl = `/users/${userId}${endpoint}`;
-  
   cy.request({
     method: "POST",
-    url: fullUrl,
+    url: apiUrl(endpoint),
     body: payload,
     failOnStatusCode: false
-  }).then((res) => {
-    response = res;
-  });
+  }).then((res) => (response = res));
 });
 
 When("j'appelle POST {string} avec un payload contenant le même id", (endpoint) => {
-  const userId = Cypress.env("userId");
-  const fullUrl = `/users/${userId}${endpoint}`;
-  
   cy.request({
     method: "POST",
-    url: fullUrl,
+    url: apiUrl(endpoint),
     body: {
       id: 101,
       name: "Produit Duplicate",
-      price: 10.00,
+      price: 10.0,
       expiration: "2025-12-31"
     },
     failOnStatusCode: false
-  }).then((res) => {
-    response = res;
-  });
+  }).then((res) => (response = res));
 });
 
 When("j'appelle DELETE {string}", (endpoint) => {
-  const userId = Cypress.env("userId");
-  const fullUrl = `/users/${userId}${endpoint}`;
-  
   cy.request({
     method: "DELETE",
-    url: fullUrl,
+    url: apiUrl(endpoint),
     failOnStatusCode: false
-  }).then((res) => {
-    response = res;
-  });
+  }).then((res) => (response = res));
 });
 
 When("j'appelle PUT {string} avec ce payload", (endpoint) => {
-  const userId = Cypress.env("userId");
-  const fullUrl = `/users/${userId}${endpoint}`;
-  
   cy.request({
     method: "PUT",
-    url: fullUrl,
+    url: apiUrl(endpoint),
     qs: {
       name: payload.name,
       price: payload.price,
       expiration_date: payload.expiration
     },
     failOnStatusCode: false
-  }).then((res) => {
-    response = res;
-  });
+  }).then((res) => (response = res));
 });
 
-When("j'appelle PUT {string} avec un payload valide", (endpoint) => {
-  const userId = Cypress.env("userId");
-  const fullUrl = `/users/${userId}${endpoint}`;
-  
-  cy.request({
-    method: "PUT",
-    url: fullUrl,
-    qs: {
-      name: "Produit Test",
-      price: 100.00,
-      expiration_date: "2026-12-31"
-    },
-    failOnStatusCode: false
-  }).then((res) => {
-    response = res;
-  });
-});
-
-// ========================================
+// ======================================================
 // THEN - ASSERTIONS
-// ========================================
+// ======================================================
 
 Then("la réponse doit avoir un code {int}", (statusCode) => {
   expect(response.status).to.eq(statusCode);
 });
 
 Then("la réponse doit contenir une liste de produits", () => {
-  expect(response.body).to.be.an("array");
-  expect(response.body.length).to.be.greaterThan(0);
+  expect(response.body).to.be.an("array").and.not.be.empty;
 });
 
 Then("la réponse doit contenir les informations du produit", () => {
-  expect(response.body).to.have.property("id");
-  expect(response.body).to.have.property("name");
-  expect(response.body).to.have.property("price");
+  expect(response.body).to.include.all.keys("id", "name", "price");
 });
 
 Then("l'utilisateur doit être enregistré dans Firebase", () => {
   expect(response.status).to.eq(200);
-  cy.log("Utilisateur enregistré avec succès");
 });
 
 Then("le message d'erreur doit indiquer que l'email est déjà utilisé", () => {
@@ -308,8 +253,7 @@ Then("le produit doit être enregistré dans Firebase", () => {
     url: `/users/${userId}/products/global`,
     failOnStatusCode: false
   }).then((res) => {
-    const productExists = res.body.some(p => p.id === payload.id);
-    expect(productExists).to.be.true;
+    expect(res.body.some((p) => p.id === payload.id)).to.be.true;
   });
 });
 
@@ -320,8 +264,7 @@ Then("le produit doit être supprimé de Firebase", () => {
     url: `/users/${userId}/products/global`,
     failOnStatusCode: false
   }).then((res) => {
-    const productExists = res.body.some(p => p.id === 101);
-    expect(productExists).to.be.false;
+    expect(res.body.some((p) => p.id === 101)).to.be.false;
   });
 });
 
